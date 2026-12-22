@@ -51,6 +51,26 @@ def _relaunch_in_local_venv_if_needed() -> None:
 _relaunch_in_local_venv_if_needed()
 
 
+def _ensure_single_instance() -> None:
+    """Evita que se abran múltiples instancias simultáneas en Windows."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes  # noqa: PLC0415
+
+        kernel32 = ctypes.windll.kernel32
+        _mutex = kernel32.CreateMutexW(None, False, "Global\\GeminiQuotaWidget_SingleInstance_Mutex")
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            sys.exit(0)
+        # Mantener referencia viva durante toda la ejecución
+        globals()["_SINGLE_INSTANCE_MUTEX"] = _mutex
+    except Exception:
+        pass
+
+
+_ensure_single_instance()
+
+
 def _resolve_log_file() -> Path:
     base = (
         Path(sys.executable).resolve().parent
@@ -210,7 +230,8 @@ class GeminiQuotaApp:
     def __init__(self, app: QApplication) -> None:
         self.app = app
         self.account_name = "Cuenta predeterminada de Gemini"
-        self.mode = "simulation"
+        self.mode = "auto"
+        self._last_logged_usage: tuple[int, int, str] | None = None
         self.popover_pinned = False
         self.widget_hovered = False
         self.popover_hovered = False
@@ -231,11 +252,7 @@ class GeminiQuotaApp:
         except OSError:
             logger.exception("No se pudo iniciar el bridge HTTP en el puerto %s (posiblemente otra instancia abierta)", self.webhook_provider.port)
 
-        if self.webhook_provider.has_official_snapshot() or self.auto_provider.has_local_logs():
-            self.mode = "auto"
-            logger.info("Datos oficiales cacheados o logs locales detectados: iniciando en modo 'auto'.")
-        else:
-            logger.info("Sin datos oficiales ni logs locales aún: iniciando en modo 'simulation'.")
+        logger.info("Iniciando en modo 'auto'.")
 
         snapshot = self._current_snapshot()
         self.taskbar = TaskbarWidget(snapshot)
@@ -323,6 +340,15 @@ class GeminiQuotaApp:
 
     def refresh(self) -> None:
         snap = self._current_snapshot()
+        usage_key = (snap.five_hour_pct, snap.seven_day_pct, snap.source_label)
+        if usage_key != self._last_logged_usage:
+            self._last_logged_usage = usage_key
+            logger.info(
+                "Actualización de cuota | 5h: %s%% | 7d: %s%% | fuente: %s",
+                snap.five_hour_pct,
+                snap.seven_day_pct,
+                snap.source_label,
+            )
         self.taskbar.update_snapshot(snap)
         self.popover.update_view(snap, self._seconds_since_success(snap))
 
@@ -361,7 +387,8 @@ class GeminiQuotaApp:
         self.refresh()
 
     def _select_preset(self, preset: str) -> None:
-        self.mode = "simulation"
+        self.mode = "auto"
+        self._last_logged_usage: tuple[int, int, str] | None = None
         self.drawer.cmb_mode.setCurrentText("simulation")
         self.sim_provider.apply_preset(preset)
         self.started_epoch = time.monotonic()
@@ -450,7 +477,7 @@ class GeminiQuotaApp:
         act_vis.triggered.connect(self._toggle_widget_visibility)
         menu.addAction(act_vis)
 
-        act_log = QAction("Abrir archivo de log", menu)
+        act_log = QAction("Ver log de actualizaciones", menu)
         act_log.triggered.connect(self._open_log_file)
         menu.addAction(act_log)
 

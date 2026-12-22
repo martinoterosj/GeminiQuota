@@ -33,9 +33,12 @@ Name: "startup"; Description: "Iniciar automáticamente con Windows 11"; GroupDe
 [Files]
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "sample_usage_logs.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "INSTALAR_EXTENSION.html"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\chrome-extension\*"; DestDir: "{app}\chrome-extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Cómo instalar la extensión de Chrome"; Filename: "{app}\INSTALAR_EXTENSION.html"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
@@ -44,3 +47,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Ejecutar {#MyAppName} ahora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\INSTALAR_EXTENSION.html"; Description: "Ver instrucciones para activar la extensión en Chrome"; Flags: shellexec nowait postinstall skipifsilent

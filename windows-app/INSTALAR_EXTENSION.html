@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Quota Widget · Activar Extensión de Chrome</title>
+  <style>
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: #0f1117;
+      color: #e6e8ef;
+      margin: 0;
+      padding: 36px 20px;
+      line-height: 1.55;
+    }
+    .card {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #171a23;
+      border: 1px solid #2b3142;
+      border-radius: 14px;
+      padding: 28px 32px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+    }
+    h1 { margin-top: 0; font-size: 24px; color: #ffffff; }
+    .badge {
+      display: inline-block;
+      background: #1d3b2a;
+      color: #42c867;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    ol { padding-left: 20px; }
+    li { margin-bottom: 12px; }
+    code {
+      background: #232836;
+      border: 1px solid #32394d;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+      color: #9cdcfe;
+    }
+    .note {
+      background: #1d2230;
+      border-left: 4px solid #4f8cff;
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-top: 20px;
+      font-size: 14px;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0;
+    }
+    .btn {
+      display: inline-block;
+      background: #4f8cff;
+      color: #ffffff;
+      text-decoration: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 14px;
+      border: none;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: #232836;
+      border: 1px solid #32394d;
+      color: #e6e8ef;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Instalación completada</div>
+    <h1>Último paso: activar la extensión en Chrome</h1>
+    <p>
+      El widget de Windows ya quedó instalado. Para que lea automáticamente tu consumo oficial de
+      <strong>gemini.google.com/usage</strong> cada 10 minutos sin que tengas que hacer nada:
+    </p>
+    <div class="actions">
+      <a class="btn" href="chrome-extension/">📂 Abrir carpeta chrome-extension</a>
+      <button class="btn btn-secondary" onclick="copyExtPath()">📋 Copiar ruta de la carpeta</button>
+    </div>
+    <ol>
+      <li>Abrí Google Chrome y entrá a <code>chrome://extensions</code>.</li>
+      <li>Activá el interruptor <strong>Modo de desarrollador</strong> (arriba a la derecha).</li>
+      <li>Hacé clic en <strong>Cargar descomprimida</strong> (<em>Load unpacked</em>).</li>
+      <li>Seleccioná la carpeta <code>chrome-extension</code> en: <code id="ext-path">chrome-extension</code>.</li>
+    </ol>
+    <div class="note">
+      <strong>Listo:</strong> a partir de ese momento, la extensión consultará tu uso oficial en segundo plano cada 10 minutos y lo enviará automáticamente al widget de la barra de tareas.
+    </div>
+  </div>
+  <script>
+    const extPath = decodeURIComponent(
+      location.pathname.replace(/^\//, '').replace(/[^/]+$/, 'chrome-extension').replace(/\//g, '\\')
+    );
+    document.getElementById('ext-path').textContent = extPath;
+    function copyExtPath() {
+      navigator.clipboard.writeText(extPath).then(() => {
+        alert('Ruta copiada: ' + extPath);
+      });
+    }
+  </script>
+</body>
+</html>

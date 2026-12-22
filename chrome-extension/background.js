@@ -161,23 +161,61 @@ async function saveOfficialUsage(snapshot) {
   return { ok: true, status: 'Lectura oficial guardada', officialUsage: merged };
 }
 
-function ensureAlarm() {
-  chrome.alarms.create('periodicSync', { periodInMinutes: 1 });
+const AUTO_REFRESH_URL = 'https://gemini.google.com/usage';
+let pendingRefreshTabId = null;
+
+async function refreshOfficialUsageInBackground() {
+  const { config } = await getState();
+  if (!config.autoSync) return;
+  if (pendingRefreshTabId !== null) return;
+
+  try {
+    const tab = await chrome.tabs.create({ url: AUTO_REFRESH_URL, active: false });
+    if (!tab || typeof tab.id !== 'number') return;
+    pendingRefreshTabId = tab.id;
+
+    setTimeout(() => {
+      if (pendingRefreshTabId === tab.id) {
+        pendingRefreshTabId = null;
+        chrome.tabs.remove(tab.id).catch(() => {});
+      }
+    }, 20000);
+  } catch {
+    pendingRefreshTabId = null;
+  }
 }
 
-chrome.runtime.onInstalled.addListener(ensureAlarm);
-chrome.runtime.onStartup.addListener(ensureAlarm);
+function ensureAlarm() {
+  chrome.alarms.create('periodicSync', { periodInMinutes: 1 });
+  chrome.alarms.create('autoRefreshOfficialUsage', { periodInMinutes: 10 });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureAlarm();
+  setTimeout(() => void refreshOfficialUsageInBackground(), 5000);
+});
+chrome.runtime.onStartup.addListener(() => {
+  ensureAlarm();
+  setTimeout(() => void refreshOfficialUsageInBackground(), 5000);
+});
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'periodicSync') {
     void syncToWidget();
+  } else if (alarm.name === 'autoRefreshOfficialUsage') {
+    void refreshOfficialUsageInBackground();
   }
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
 
   if (message.type === 'OFFICIAL_USAGE' && message.snapshot) {
+    if (sender && sender.tab && sender.tab.id === pendingRefreshTabId) {
+      const tabIdToClose = pendingRefreshTabId;
+      pendingRefreshTabId = null;
+      setTimeout(() => chrome.tabs.remove(tabIdToClose).catch(() => {}), 800);
+    }
     saveOfficialUsage(message.snapshot)
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
