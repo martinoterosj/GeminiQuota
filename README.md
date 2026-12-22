@@ -6,6 +6,13 @@ Widget liviano para la barra de tareas de Windows 11 que muestra en tiempo real 
 
 ---
 
+## Compatibilidad
+
+- **Windows 10** y **Windows 11** (64 bits / x64).
+- Requiere **Google Chrome** (o navegador basado en Chromium) para la extensión de sincronización automática.
+
+---
+
 ## Descarga
 
 Descargá el instalador desde la última release:
