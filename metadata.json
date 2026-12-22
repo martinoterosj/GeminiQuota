@@ -1,0 +1,6 @@
+{
+  "name": "Gemini Quota · Widget para Windows 11",
+  "description": "Indicador de cuota en la barra de tareas de Windows 11 para Gemini con panel flotante al hover, motor de predicción, bridge webhook y paquete Python (.pyw) listo para ejecutar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

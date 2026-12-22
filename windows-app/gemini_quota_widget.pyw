@@ -1,0 +1,490 @@
+"""Gemini Quota Widget para Windows 11 (archivo principal .pyw)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+
+def _show_native_error(title: str, message: str) -> None:
+    """Muestra un cuadro de diálogo nativo de Windows para que la app nunca se cierre en silencio."""
+    if sys.platform == "win32":
+        try:
+            import ctypes  # noqa: PLC0415
+
+            ctypes.windll.user32.MessageBoxW(0, str(message), str(title), 0x10)
+        except Exception:
+            pass
+    else:
+        print(f"{title}: {message}", file=sys.stderr)
+
+
+def _relaunch_in_local_venv_if_needed() -> None:
+    """Si se abrió con el Python global (sin PyQt6) y existe .venv al lado, relanza dentro de .venv."""
+    if getattr(sys, "frozen", False):
+        return
+    if os.environ.get("GEMINI_QUOTA_RELAUNCHED") == "1":
+        return
+    try:
+        import PyQt6  # noqa: F401, PLC0415
+
+        return
+    except ImportError:
+        pass
+
+    base = Path(__file__).resolve().parent
+    venv_pythonw = base / ".venv" / "Scripts" / "pythonw.exe"
+    venv_python = base / ".venv" / "Scripts" / "python.exe"
+    target = venv_pythonw if venv_pythonw.exists() else venv_python
+    if target.exists() and target.resolve() != Path(sys.executable).resolve():
+        env = dict(os.environ)
+        env["GEMINI_QUOTA_RELAUNCHED"] = "1"
+        subprocess.Popen([str(target), str(Path(__file__).resolve())], cwd=str(base), env=env)
+        sys.exit(0)
+
+
+_relaunch_in_local_venv_if_needed()
+
+
+def _resolve_log_file() -> Path:
+    base = (
+        Path(sys.executable).resolve().parent
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parent
+    )
+    candidate = base / "gemini_quota_widget.log"
+    try:
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        with candidate.open("a", encoding="utf-8"):
+            pass
+        return candidate
+    except OSError:
+        fallback_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GeminiQuotaWidget"
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+        return fallback_dir / "gemini_quota_widget.log"
+
+
+LOG_FILE = _resolve_log_file()
+
+file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[file_handler],
+    force=True,
+)
+logger = logging.getLogger("GeminiQuotaWidget")
+
+
+def _excepthook(exc_type, exc_value, exc_tb) -> None:
+    text = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+    logger.critical("Excepción no controlada:\n%s", text)
+    for h in logger.handlers:
+        h.flush()
+    _show_native_error(
+        "Gemini Quota Widget · Error",
+        f"Ocurrió un error inesperado:\n\n{exc_value}\n\nLog guardado en:\n{LOG_FILE}",
+    )
+
+
+sys.excepthook = _excepthook
+
+logger.info("=== Iniciando GeminiQuotaWidget ===")
+logger.info(
+    "Python: %s | Executable: %s | Frozen: %s",
+    sys.version.replace("\n", " "),
+    sys.executable,
+    getattr(sys, "frozen", False),
+)
+logger.info("Log file: %s", LOG_FILE)
+
+try:
+    from PyQt6.QtCore import (
+        QObject,
+        QPoint,
+        QT_VERSION_STR,
+        QTimer,
+        QUrl,
+        pyqtSignal,
+        qInstallMessageHandler,
+    )
+    from PyQt6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap
+    from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+    from debug_drawer import DebugDrawer
+    from taskbar_widget import TaskbarWidget
+    from usage_providers import (
+        AutoLocalGeminiProvider,
+        LocalJsonProvider,
+        LocalhostWebhookProvider,
+        SimulationProvider,
+    )
+    from usage_popover import UsagePopover
+except Exception as exc:
+    logger.exception("Error importando módulos o PyQt6")
+    for h in logging.getLogger().handlers:
+        h.flush()
+    _show_native_error(
+        "Gemini Quota Widget · Faltan dependencias",
+        f"No se pudo iniciar la app:\n\n{exc}\n\n"
+        f"Ejecutá Instalar_Todo_GeminiQuota.bat para instalar PyQt6 automáticamente.\n\nLog:\n{LOG_FILE}",
+    )
+    sys.exit(1)
+
+logger.info("PyQt6/Qt version: %s", QT_VERSION_STR)
+
+
+def _qt_message_handler(_mode, _context, message: str) -> None:
+    logger.info("[Qt] %s", message)
+
+
+qInstallMessageHandler(_qt_message_handler)
+
+APP_NAME = "GeminiQuotaWidget"
+
+
+def _set_windows_autostart(enabled: bool) -> None:
+    if sys.platform != "win32":
+        return
+    import winreg  # noqa: PLC0415
+
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE) as key:
+        if enabled:
+            if getattr(sys, "frozen", False):
+                cmd = f'"{sys.executable}"'
+            else:
+                script = str(Path(__file__).resolve())
+                pythonw = sys.executable.replace("python.exe", "pythonw.exe")
+                cmd = f'"{pythonw}" "{script}"'
+            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, cmd)
+            logger.info("Inicio automático activado: %s", cmd)
+        else:
+            try:
+                winreg.DeleteValue(key, APP_NAME)
+                logger.info("Inicio automático desactivado")
+            except FileNotFoundError:
+                pass
+
+
+def _is_windows_autostart_enabled() -> bool:
+    if sys.platform != "win32":
+        return False
+    import winreg  # noqa: PLC0415
+
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ) as key:
+            winreg.QueryValueEx(key, APP_NAME)
+            return True
+    except FileNotFoundError:
+        return False
+
+
+def _create_tray_icon() -> QIcon:
+    pix = QPixmap(32, 32)
+    pix.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setBrush(QColor("#1E1E1E"))
+    painter.setPen(QColor("#333333"))
+    painter.drawRoundedRect(2, 2, 28, 28, 6, 6)
+    painter.setPen(QColor("#42C867"))
+    painter.setBrush(QColor("#42C867"))
+    painter.drawRect(7, 13, 18, 3)
+    painter.drawRect(7, 20, 10, 3)
+    painter.end()
+    return QIcon(pix)
+
+
+class SignalBridge(QObject):
+    refresh_requested = pyqtSignal()
+
+
+class GeminiQuotaApp:
+    def __init__(self, app: QApplication) -> None:
+        self.app = app
+        self.account_name = "Cuenta predeterminada de Gemini"
+        self.mode = "simulation"
+        self.popover_pinned = False
+        self.widget_hovered = False
+        self.popover_hovered = False
+        self.started_epoch = time.monotonic()
+
+        self.bridge = SignalBridge()
+        self.bridge.refresh_requested.connect(self.refresh)
+
+        self.sim_provider = SimulationProvider()
+        self.json_provider = LocalJsonProvider()
+        self.webhook_provider = LocalhostWebhookProvider(
+            on_update=lambda: self.bridge.refresh_requested.emit()
+        )
+        self.auto_provider = AutoLocalGeminiProvider(self.webhook_provider)
+        try:
+            self.webhook_provider.start()
+            logger.info("Bridge HTTP escuchando en http://127.0.0.1:%s/usage", self.webhook_provider.port)
+        except OSError:
+            logger.exception("No se pudo iniciar el bridge HTTP en el puerto %s (posiblemente otra instancia abierta)", self.webhook_provider.port)
+
+        if self.webhook_provider.has_official_snapshot() or self.auto_provider.has_local_logs():
+            self.mode = "auto"
+            logger.info("Datos oficiales cacheados o logs locales detectados: iniciando en modo 'auto'.")
+        else:
+            logger.info("Sin datos oficiales ni logs locales aún: iniciando en modo 'simulation'.")
+
+        snapshot = self._current_snapshot()
+        self.taskbar = TaskbarWidget(snapshot)
+        self.popover = UsagePopover()
+        self.drawer = DebugDrawer(self.account_name)
+        self.drawer.cmb_mode.setCurrentText(self.mode)
+
+        screen = QGuiApplication.primaryScreen()
+        if screen:
+            logger.info(
+                "Pantalla principal: geometry=%s | availableGeometry=%s | DPR=%s",
+                screen.geometry(),
+                screen.availableGeometry(),
+                screen.devicePixelRatio(),
+            )
+        logger.info("TaskbarWidget posicionado en pos=%s size=%s", self.taskbar.pos(), self.taskbar.size())
+
+        self.taskbar.hover_changed.connect(self._on_widget_hover)
+        self.taskbar.clicked.connect(self._toggle_pin)
+        self.taskbar.moved.connect(self._sync_popover_position)
+        self.taskbar.context_menu_requested.connect(self._show_context_menu)
+        self.popover.hover_changed.connect(self._on_popover_hover)
+        self.popover.dragged_by.connect(self._on_popover_dragged)
+        self.popover.drag_finished.connect(self.taskbar.save_position)
+
+        self.drawer.mode_changed.connect(self._set_mode)
+        self.drawer.preset_selected.connect(self._select_preset)
+        self.drawer.consume_fast_clicked.connect(self._consume_fast)
+        self.drawer.json_file_selected.connect(self._load_json)
+        self.drawer.account_name_changed.connect(self._set_account_name)
+
+        self.tray = QSystemTrayIcon(_create_tray_icon(), self.app)
+        self.tray.setToolTip("Gemini Quota Widget · Clic para mostrar/ocultar")
+        self.tray_menu = self._build_menu()
+        self.tray.setContextMenu(self.tray_menu)
+        self.tray.activated.connect(self._on_tray_activated)
+        self.tray.show()
+        logger.info(
+            "SystemTrayIcon visible: %s (available=%s)",
+            self.tray.isVisible(),
+            QSystemTrayIcon.isSystemTrayAvailable(),
+        )
+
+        self.hide_timer = QTimer()
+        self.hide_timer.setSingleShot(True)
+        self.hide_timer.timeout.connect(self._maybe_hide_popover)
+
+        self.tick_timer = QTimer()
+        self.tick_timer.timeout.connect(self.refresh)
+        self.tick_timer.start(1000)
+
+        self.refresh()
+        self.taskbar.show()
+        self.taskbar.raise_()
+        # Muestra el panel unos segundos al iniciar para confirmar visualmente que está activo
+        self.popover.show_above_widget(self.taskbar)
+        QTimer.singleShot(3500, self._maybe_hide_popover)
+        logger.info("Widget y popover mostrados correctamente.")
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self.taskbar.dock_to_taskbar()
+            self.taskbar.show()
+            self.taskbar.raise_()
+            self._toggle_pin()
+
+    def _current_snapshot(self):
+        if self.mode == "auto":
+            return self.auto_provider.get_snapshot(self.account_name)
+        if self.mode == "json":
+            return self.json_provider.get_snapshot(self.account_name)
+        if self.mode == "webhook":
+            return self.webhook_provider.get_snapshot(self.account_name)
+        return self.sim_provider.get_snapshot(self.account_name)
+
+    def _seconds_since_success(self, snapshot) -> int:
+        if snapshot.initial_offset_seconds is not None:
+            return snapshot.initial_offset_seconds + int(time.monotonic() - self.started_epoch)
+        from datetime import datetime
+
+        return max(0, int((datetime.now() - snapshot.last_success_at).total_seconds()))
+
+    def refresh(self) -> None:
+        snap = self._current_snapshot()
+        self.taskbar.update_snapshot(snap)
+        self.popover.update_view(snap, self._seconds_since_success(snap))
+
+    def _on_widget_hover(self, hovering: bool) -> None:
+        self.widget_hovered = hovering
+        if hovering:
+            self.hide_timer.stop()
+            self.refresh()
+            self.popover.show_above_widget(self.taskbar)
+        else:
+            self.hide_timer.start(180)
+
+    def _on_popover_hover(self, hovering: bool) -> None:
+        self.popover_hovered = hovering
+        if hovering:
+            self.hide_timer.stop()
+        else:
+            self.hide_timer.start(180)
+
+    def _maybe_hide_popover(self) -> None:
+        if not self.popover_pinned and not self.widget_hovered and not self.popover_hovered:
+            self.popover.hide()
+
+    def _toggle_pin(self) -> None:
+        self.popover_pinned = not self.popover_pinned
+        if self.popover_pinned:
+            self.refresh()
+            self.popover.show_above_widget(self.taskbar)
+        else:
+            self._maybe_hide_popover()
+
+    def _set_mode(self, mode: str) -> None:
+        self.mode = mode
+        self.started_epoch = time.monotonic()
+        logger.info("Modo cambiado a: %s", mode)
+        self.refresh()
+
+    def _select_preset(self, preset: str) -> None:
+        self.mode = "simulation"
+        self.drawer.cmb_mode.setCurrentText("simulation")
+        self.sim_provider.apply_preset(preset)
+        self.started_epoch = time.monotonic()
+        logger.info("Preset seleccionado: %s", preset)
+        self.refresh()
+
+    def _consume_fast(self) -> None:
+        self.sim_provider.consume_fast(10, 6)
+        self.started_epoch = time.monotonic()
+        self.refresh()
+
+    def _load_json(self, path: str) -> None:
+        self.json_provider.load_file(Path(path))
+        self.mode = "json"
+        self.drawer.cmb_mode.setCurrentText("json")
+        self.started_epoch = time.monotonic()
+        logger.info("JSON cargado: %s", path)
+        self.refresh()
+
+    def _set_account_name(self, name: str) -> None:
+        self.account_name = name.strip() or "Cuenta predeterminada de Gemini"
+        self.refresh()
+
+    def _toggle_drawer(self) -> None:
+        if self.drawer.isVisible():
+            self.drawer.hide()
+        else:
+            self.drawer.show()
+            self.drawer.raise_()
+
+    def _toggle_widget_visibility(self) -> None:
+        if self.taskbar.isVisible():
+            self.taskbar.hide()
+            self.popover.hide()
+        else:
+            self.taskbar.dock_to_taskbar()
+            self.taskbar.show()
+            self.taskbar.raise_()
+
+    def _sync_popover_position(self) -> None:
+        if self.popover.isVisible():
+            self.popover.reposition_above_widget(self.taskbar)
+
+    def _on_popover_dragged(self, delta: QPoint) -> None:
+        self.taskbar.move_clamped(self.taskbar.x() + delta.x(), self.taskbar.y() + delta.y())
+        self.popover.reposition_above_widget(self.taskbar)
+
+    def _reset_position(self) -> None:
+        self.taskbar.dock_to_taskbar()
+        self.taskbar.save_position()
+        self.taskbar.show()
+        self.taskbar.raise_()
+        if self.popover.isVisible():
+            self.popover.show_above_widget(self.taskbar)
+
+    def _open_log_file(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE)))
+
+    def _build_menu(self) -> QMenu:
+        menu = QMenu()
+        menu.setStyleSheet(
+            """
+            QMenu { background-color: #242424; color: #EAEAEA; border: 1px solid #3A3A3A; padding: 4px; }
+            QMenu::item { padding: 6px 14px; border-radius: 4px; }
+            QMenu::item:selected { background-color: #363636; }
+            """
+        )
+
+        act_refresh = QAction("Forzar actualización", menu)
+        act_refresh.triggered.connect(self.refresh)
+        menu.addAction(act_refresh)
+
+        act_pin = QAction("Fijar / Desfijar panel", menu)
+        act_pin.triggered.connect(self._toggle_pin)
+        menu.addAction(act_pin)
+
+        act_reset_pos = QAction("Restablecer posición", menu)
+        act_reset_pos.triggered.connect(self._reset_position)
+        menu.addAction(act_reset_pos)
+
+        act_drawer = QAction("Alternar panel de depuración", menu)
+        act_drawer.triggered.connect(self._toggle_drawer)
+        menu.addAction(act_drawer)
+
+        act_vis = QAction("Ocultar / Mostrar widget", menu)
+        act_vis.triggered.connect(self._toggle_widget_visibility)
+        menu.addAction(act_vis)
+
+        act_log = QAction("Abrir archivo de log", menu)
+        act_log.triggered.connect(self._open_log_file)
+        menu.addAction(act_log)
+
+        menu.addSeparator()
+
+        act_auto = QAction("Inicio automático con Windows", menu)
+        act_auto.setCheckable(True)
+        act_auto.setChecked(_is_windows_autostart_enabled())
+        act_auto.toggled.connect(_set_windows_autostart)
+        menu.addAction(act_auto)
+
+        menu.addSeparator()
+
+        act_quit = QAction("Salir", menu)
+        act_quit.triggered.connect(self.quit)
+        menu.addAction(act_quit)
+        return menu
+
+    def _show_context_menu(self, global_pos: QPoint) -> None:
+        self.tray_menu.exec(global_pos)
+
+    def quit(self) -> None:
+        logger.info("Cerrando GeminiQuotaWidget.")
+        self.webhook_provider.stop()
+        self.tray.hide()
+        self.app.quit()
+
+
+def main() -> None:
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    _controller = GeminiQuotaApp(app)
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

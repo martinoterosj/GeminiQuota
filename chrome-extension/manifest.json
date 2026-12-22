@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini Quota Bridge",
+  "version": "1.0.0",
+  "description": "Cuenta tus prompts reales en Gemini y AI Studio y los envía al widget local de la barra de tareas de Windows 11.",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://gemini.google.com/*",
+    "https://aistudio.google.com/*",
+    "http://127.0.0.1:47621/*",
+    "http://localhost:47621/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://aistudio.google.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Gemini Quota Bridge"
+  }
+}

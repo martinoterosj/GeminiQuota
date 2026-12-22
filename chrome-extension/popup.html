@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gemini Quota Bridge</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 320px;
+        background: #1f1f1f;
+        color: #eaeaea;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        font-size: 12px;
+        padding: 14px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        color: #f2f2f2;
+      }
+      .sub {
+        margin: 2px 0 12px;
+        font-size: 11px;
+        color: #9e9e9e;
+      }
+      .stats {
+        background: #161616;
+        border-radius: 6px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+      }
+      .source-line {
+        font-size: 10.5px;
+        color: #42c867;
+        margin-bottom: 8px;
+        font-weight: 600;
+      }
+      .source-line.fallback {
+        color: #9e9e9e;
+        font-weight: 400;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 4px;
+      }
+      .row:last-child {
+        margin-bottom: 0;
+      }
+      .val {
+        font-size: 14px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar {
+        height: 3px;
+        width: 100%;
+        background: #3a3a3a;
+        margin: 2px 0 4px;
+      }
+      .bar-fill {
+        height: 100%;
+        background: #42c867;
+        width: 0%;
+      }
+      .reset-note {
+        font-size: 10.5px;
+        color: #8f8f8f;
+        margin-bottom: 8px;
+      }
+      .reset-note:last-child {
+        margin-bottom: 0;
+      }
+      label {
+        display: block;
+        margin: 8px 0 3px;
+        font-size: 11px;
+        color: #a0a0a0;
+      }
+      input,
+      select {
+        width: 100%;
+        background: #161616;
+        color: #eaeaea;
+        border: 1px solid #333333;
+        border-radius: 5px;
+        padding: 5px 7px;
+        font-size: 12px;
+        outline: none;
+      }
+      input:focus,
+      select:focus {
+        border-color: #42c867;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin-top: 12px;
+      }
+      button {
+        cursor: pointer;
+        border-radius: 5px;
+        border: 1px solid #333333;
+        background: #272727;
+        color: #eaeaea;
+        padding: 6px 8px;
+        font-size: 11.5px;
+        font-weight: 500;
+      }
+      button:hover {
+        background: #323232;
+      }
+      button.primary {
+        background: #42c867;
+        border-color: #42c867;
+        color: #0b190f;
+        font-weight: 600;
+        grid-column: span 2;
+      }
+      button.full {
+        grid-column: span 2;
+      }
+      .footer {
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid #2d2d2d;
+        font-size: 11px;
+        color: #9e9e9e;
+        line-height: 1.4;
+      }
+      .note {
+        margin-top: 6px;
+        font-size: 10.5px;
+        color: #828282;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Gemini Quota Bridge</h1>
+    <p class="sub">Lee los límites reales desde gemini.google.com/usage</p>
+
+    <div class="stats">
+      <div class="source-line fallback" id="source-line">Modo conteo local (abrí Límites de uso)</div>
+
+      <div class="row">
+        <span>5 horas (restante)</span>
+        <span class="val" id="stat-5h">--</span>
+      </div>
+      <div class="bar"><div class="bar-fill" id="bar-5h"></div></div>
+      <div class="reset-note" id="reset-5h"></div>
+
+      <div class="row">
+        <span>7 días (restante)</span>
+        <span class="val" id="stat-7d">--</span>
+      </div>
+      <div class="bar"><div class="bar-fill" id="bar-7d"></div></div>
+      <div class="reset-note" id="reset-7d"></div>
+    </div>
+
+    <div class="actions" style="margin-top: 0; margin-bottom: 8px">
+      <button type="button" class="primary" id="btn-open-usage">Abrir gemini.google.com/usage</button>
+      <button type="button" class="full" id="btn-sync">Sincronizar ahora con el widget</button>
+    </div>
+
+    <label for="metric">Métrica local (respaldo si no abriste Límites de uso)</label>
+    <select id="metric">
+      <option value="requests">Prompts enviados (requests)</option>
+      <option value="tokens">Tokens estimados de entrada</option>
+    </select>
+
+    <div class="grid">
+      <div>
+        <label for="budget-5h">Límite 5 horas</label>
+        <input id="budget-5h" type="number" min="1" />
+      </div>
+      <div>
+        <label for="budget-7d">Límite 7 días</label>
+        <input id="budget-7d" type="number" min="1" />
+      </div>
+    </div>
+
+    <label for="endpoint">Bridge local del widget</label>
+    <input id="endpoint" type="text" value="http://127.0.0.1:47621/usage" />
+
+    <div class="actions">
+      <button type="button" id="btn-add">Registrar +1</button>
+      <button type="button" id="btn-reset">Limpiar datos</button>
+    </div>
+
+    <div class="footer">
+      <div id="status">Cargando...</div>
+      <div class="note">
+        Al abrir <strong>gemini.google.com/usage</strong> en tu sesión de Chrome, la extensión lee tu porcentaje real y lo envía al widget.
+      </div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

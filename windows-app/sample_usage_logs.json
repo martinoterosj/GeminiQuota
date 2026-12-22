@@ -1,0 +1,38 @@
+{
+  "accountName": "Cuenta predeterminada de Gemini",
+  "metric": "tokens",
+  "fiveHourBudgetTokens": 250000,
+  "sevenDayBudgetTokens": 4500000,
+  "fullResetCount": 1,
+  "fullResetExpiresAt": "2026-12-26T02:18:00",
+  "events": [
+    {
+      "timestamp": "2026-12-19T14:20:00Z",
+      "tokens": 680000,
+      "requests": 24,
+      "model": "gemini-2.5-pro",
+      "source": "gemini-cli"
+    },
+    {
+      "timestamp": "2026-12-20T18:10:00Z",
+      "tokens": 1120000,
+      "requests": 42,
+      "model": "gemini-2.5-flash",
+      "source": "ai-studio-export"
+    },
+    {
+      "timestamp": "2026-12-21T11:45:00Z",
+      "tokens": 675000,
+      "requests": 19,
+      "model": "gemini-2.5-pro",
+      "source": "gemini-cli"
+    },
+    {
+      "timestamp": "2026-12-21T21:15:00Z",
+      "tokens": 15000,
+      "requests": 5,
+      "model": "gemini-2.5-flash",
+      "source": "gemini-cli"
+    }
+  ]
+}

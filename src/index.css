@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-win: "Segoe UI Variable Text", "Segoe UI", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-win-taskbar: #1e1e1e;
+  --color-win-taskbar-alt: #202020;
+  --color-win-popover: #1f1f1f;
+  --color-win-inner: #161616;
+  --color-win-border: #333333;
+  --color-win-divider: #2d2d2d;
+  --color-win-track: #3a3a3a;
+  --color-win-green: #42c867;
+  --color-win-alert: #e05a47;
+  --color-win-amber: #e5a83b;
+  --color-win-text: #eaeaea;
+  --color-win-muted: #a0a0a0;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #0b0b0b;
+    color: #eaeaea;
+    font-family: var(--font-sans);
+  }
+}
+
+.font-win {
+  font-family: var(--font-win);
+}
+
+.popover-shadow {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.win-bar-fill {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: left center;
+}
+
+.win-popover-enter {
+  animation: winPopoverIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes winPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win-popover-enter {
+    animation: none;
+  }
+  .win-bar-fill {
+    transition: none;
+  }
+}
+
+/* Custom restrained dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #121212;
+}
+::-webkit-scrollbar-thumb {
+  background: #2e2e2e;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3d3d3d;
+}
