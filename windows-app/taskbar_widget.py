@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
@@ -136,6 +137,21 @@ class TaskbarWidget(QWidget):
             self._drag_origin = None
             self._dragged = False
         super().mouseReleaseEvent(event)
+
+    def bring_to_front_topmost(self) -> None:
+        """Refuerza Z-order TOPMOST en Windows 11 para que no quede detrás de la barra de tareas."""
+        if not self.isVisible():
+            return
+        self.raise_()
+        if sys.platform == "win32":
+            try:
+                import ctypes  # noqa: PLC0415
+
+                hwnd = int(self.winId())
+                # HWND_TOPMOST = -1, SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001, SWP_NOACTIVATE = 0x0010
+                ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            except Exception:
+                pass
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)

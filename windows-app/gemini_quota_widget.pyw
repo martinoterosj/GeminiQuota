@@ -234,6 +234,7 @@ class GeminiQuotaApp:
         self.account_name = "Cuenta predeterminada de Gemini"
         self.mode = "auto"
         self._last_logged_usage: tuple[int, int, str] | None = None
+        self.always_visible = self._load_always_visible()
         self.popover_pinned = False
         self.widget_hovered = False
         self.popover_hovered = False
@@ -258,6 +259,8 @@ class GeminiQuotaApp:
 
         snapshot = self._current_snapshot()
         self.taskbar = TaskbarWidget(snapshot)
+        if not self.always_visible:
+            self.taskbar.hide()
         self.popover = UsagePopover()
 
         screen = QGuiApplication.primaryScreen()
@@ -298,13 +301,31 @@ class GeminiQuotaApp:
         self.tick_timer.timeout.connect(self.refresh)
         self.tick_timer.start(1000)
 
+        self.topmost_timer = QTimer()
+        self.topmost_timer.timeout.connect(self._keep_topmost)
+        self.topmost_timer.start(2000)
+
+        self.app.applicationStateChanged.connect(self._on_app_state_changed)
+
         self.refresh()
-        self.taskbar.show()
-        self.taskbar.raise_()
-        # Muestra el panel unos segundos al iniciar para confirmar visualmente que está activo
-        self.popover.show_above_widget(self.taskbar)
-        QTimer.singleShot(3500, self._maybe_hide_popover)
+        if self.always_visible:
+            self.taskbar.show()
+            self.taskbar.bring_to_front_topmost()
+            # Muestra el panel unos segundos al iniciar para confirmar visualmente que está activo
+            self.popover.show_above_widget(self.taskbar)
+            QTimer.singleShot(3500, self._maybe_hide_popover)
         logger.info("Widget y popover mostrados correctamente.")
+
+    def _keep_topmost(self) -> None:
+        if self.always_visible and self.taskbar.isVisible():
+            self.taskbar.bring_to_front_topmost()
+
+    def _on_app_state_changed(self, state) -> None:
+        from PyQt6.QtCore import Qt as _Qt  # noqa: PLC0415
+
+        if state != _Qt.ApplicationState.ApplicationActive:
+            self.popover_pinned = False
+            self.popover.hide()
 
     def _on_tray_activated(self, reason) -> None:
         if reason in (
@@ -383,6 +404,7 @@ class GeminiQuotaApp:
     def _select_preset(self, preset: str) -> None:
         self.mode = "auto"
         self._last_logged_usage: tuple[int, int, str] | None = None
+        self.always_visible = self._load_always_visible()
         self.drawer.cmb_mode.setCurrentText("simulation")
         self.sim_provider.apply_preset(preset)
         self.started_epoch = time.monotonic()
@@ -437,6 +459,37 @@ class GeminiQuotaApp:
         self.taskbar.raise_()
         if self.popover.isVisible():
             self.popover.show_above_widget(self.taskbar)
+
+    def _settings_file(self) -> Path:
+        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GeminiQuotaWidget"
+        base.mkdir(parents=True, exist_ok=True)
+        return base / "settings.json"
+
+    def _load_always_visible(self) -> bool:
+        import json as _json  # noqa: PLC0415
+
+        try:
+            data = _json.loads(self._settings_file().read_text(encoding="utf-8"))
+            return bool(data.get("always_visible", True))
+        except Exception:
+            return True
+
+    def _set_always_visible(self, enabled: bool) -> None:
+        import json as _json  # noqa: PLC0415
+
+        self.always_visible = bool(enabled)
+        try:
+            self._settings_file().write_text(
+                _json.dumps({"always_visible": self.always_visible}), encoding="utf-8"
+            )
+        except Exception:
+            pass
+        if self.always_visible:
+            self.taskbar.show()
+            self.taskbar.bring_to_front_topmost()
+        else:
+            self.popover.hide()
+            self.taskbar.hide()
 
     def _open_log_file(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE)))
@@ -529,8 +582,10 @@ class GeminiQuotaApp:
         act_reset_pos.triggered.connect(self._reset_position)
         menu.addAction(act_reset_pos)
 
-        act_vis = QAction("Ocultar / Mostrar widget", menu)
-        act_vis.triggered.connect(self._toggle_widget_visibility)
+        act_vis = QAction("Siempre a la vista (sobre la barra)", menu)
+        act_vis.setCheckable(True)
+        act_vis.setChecked(self.always_visible)
+        act_vis.toggled.connect(self._set_always_visible)
         menu.addAction(act_vis)
 
         act_log = QAction("Ver log de actualizaciones", menu)
