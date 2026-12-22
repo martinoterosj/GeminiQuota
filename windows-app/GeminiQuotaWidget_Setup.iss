@@ -32,7 +32,6 @@ Name: "startup"; Description: "Iniciar automáticamente con Windows 11"; GroupDe
 
 [Files]
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "sample_usage_logs.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "INSTALAR_EXTENSION.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\chrome-extension\*"; DestDir: "{app}\chrome-extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 

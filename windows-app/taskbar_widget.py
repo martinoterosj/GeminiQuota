@@ -28,6 +28,7 @@ class TaskbarWidget(QWidget):
 
     def __init__(self, snapshot: UsageSnapshot) -> None:
         super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._snapshot = snapshot
         self._hovered = False
         self._drag_origin: QPoint | None = None
@@ -54,11 +55,11 @@ class TaskbarWidget(QWidget):
         screen = screen or QGuiApplication.primaryScreen()
         if not screen:
             return x, y
-        avail = screen.availableGeometry()
-        min_x = avail.x() + 4
-        max_x = avail.x() + avail.width() - self.width() - 4
-        min_y = avail.y() + 4
-        max_y = avail.y() + avail.height() - self.height() - 4
+        full = screen.geometry()
+        min_x = full.x() + 4
+        max_x = full.x() + full.width() - self.width() - 4
+        min_y = full.y() + 4
+        max_y = full.y() + full.height() - self.height() - 2
         return max(min_x, min(x, max_x)), max(min_y, min(y, max_y))
 
     def move_clamped(self, x: int, y: int) -> None:
@@ -66,14 +67,14 @@ class TaskbarWidget(QWidget):
         self.move(cx, cy)
         self.moved.emit()
 
-    def dock_to_taskbar(self, right_margin_px: int = 12, bottom_margin_px: int = 6) -> None:
-        """Posiciona la mini-barra justo encima de la barra de tareas (siempre visible)."""
+    def dock_to_taskbar(self, right_margin_px: int = 210, bottom_margin_px: int = 4) -> None:
+        """Posiciona la mini-barra sobre la barra de tareas (siempre visible)."""
         screen = QGuiApplication.primaryScreen()
         if not screen:
             return
-        avail = screen.availableGeometry()
-        x = avail.x() + avail.width() - self.width() - right_margin_px
-        y = avail.y() + avail.height() - self.height() - bottom_margin_px
+        full = screen.geometry()
+        x = full.x() + full.width() - self.width() - right_margin_px
+        y = full.y() + full.height() - self.height() - bottom_margin_px
         self.move_clamped(x, y)
 
     def save_position(self) -> None:
@@ -140,10 +141,8 @@ class TaskbarWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        bg = QColor("#252525") if self._hovered else QColor("#1E1E1E")
+        bg = QColor(255, 255, 255, 22) if self._hovered else QColor(0, 0, 0, 0)
         painter.fillRect(self.rect(), bg)
-        painter.setPen(QColor("#333333"))
-        painter.drawRect(0, 0, self.width() - 1, self.height() - 1)
 
         font = QFont("Segoe UI", 9)
         painter.setFont(font)

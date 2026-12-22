@@ -134,9 +134,8 @@ try:
         qInstallMessageHandler,
     )
     from PyQt6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap
-    from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+    from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-    from debug_drawer import DebugDrawer
     from taskbar_widget import TaskbarWidget
     from usage_providers import (
         AutoLocalGeminiProvider,
@@ -166,6 +165,9 @@ def _qt_message_handler(_mode, _context, message: str) -> None:
 qInstallMessageHandler(_qt_message_handler)
 
 APP_NAME = "GeminiQuotaWidget"
+APP_VERSION = "1.0.1"
+RELEASES_API_URL = "https://api.github.com/repos/martinoterosj/GeminiQuota/releases/latest"
+RELEASES_PAGE_URL = "https://github.com/martinoterosj/GeminiQuota/releases/latest"
 
 
 def _set_windows_autostart(enabled: bool) -> None:
@@ -257,8 +259,6 @@ class GeminiQuotaApp:
         snapshot = self._current_snapshot()
         self.taskbar = TaskbarWidget(snapshot)
         self.popover = UsagePopover()
-        self.drawer = DebugDrawer(self.account_name)
-        self.drawer.cmb_mode.setCurrentText(self.mode)
 
         screen = QGuiApplication.primaryScreen()
         if screen:
@@ -277,12 +277,6 @@ class GeminiQuotaApp:
         self.popover.hover_changed.connect(self._on_popover_hover)
         self.popover.dragged_by.connect(self._on_popover_dragged)
         self.popover.drag_finished.connect(self.taskbar.save_position)
-
-        self.drawer.mode_changed.connect(self._set_mode)
-        self.drawer.preset_selected.connect(self._select_preset)
-        self.drawer.consume_fast_clicked.connect(self._consume_fast)
-        self.drawer.json_file_selected.connect(self._load_json)
-        self.drawer.account_name_changed.connect(self._set_account_name)
 
         self.tray = QSystemTrayIcon(_create_tray_icon(), self.app)
         self.tray.setToolTip("Gemini Quota Widget · Clic para mostrar/ocultar")
@@ -447,6 +441,72 @@ class GeminiQuotaApp:
     def _open_log_file(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE)))
 
+    def _check_for_updates(self, manual: bool = False) -> None:
+        import json as _json  # noqa: PLC0415
+        import ssl as _ssl  # noqa: PLC0415
+        import threading as _threading  # noqa: PLC0415
+        import urllib.request as _urllib_req  # noqa: PLC0415
+
+        def _worker() -> None:
+            try:
+                ctx = _ssl._create_unverified_context()
+                req = _urllib_req.Request(
+                    RELEASES_API_URL,
+                    headers={"Accept": "application/vnd.github+json", "User-Agent": APP_NAME},
+                )
+                with _urllib_req.urlopen(req, timeout=8, context=ctx) as resp:
+                    data = _json.loads(resp.read().decode("utf-8"))
+                latest_tag = str(data.get("tag_name", "")).lstrip("v").strip()
+                if not latest_tag:
+                    return
+                if tuple(int(x) for x in latest_tag.split(".")[:3]) > tuple(
+                    int(x) for x in APP_VERSION.split(".")[:3]
+                ):
+                    logger.info("Nueva versión disponible: %s (actual: %s)", latest_tag, APP_VERSION)
+                    QTimer.singleShot(
+                        0,
+                        lambda: self.tray.showMessage(
+                            "Gemini Quota Widget · Actualización disponible",
+                            f"Hay una nueva versión ({latest_tag}) disponible en GitHub.",
+                            QSystemTrayIcon.MessageIcon.Information,
+                            6000,
+                        ),
+                    )
+                    if manual:
+                        QTimer.singleShot(
+                            0,
+                            lambda: (
+                                QMessageBox.information(
+                                    None,
+                                    "Actualización disponible",
+                                    f"Nueva versión disponible: v{latest_tag} (actual: v{APP_VERSION}).\n\nSe abrirá la página de descarga.",
+                                ),
+                                QDesktopServices.openUrl(QUrl(RELEASES_PAGE_URL)),
+                            ),
+                        )
+                elif manual:
+                    QTimer.singleShot(
+                        0,
+                        lambda: QMessageBox.information(
+                            None,
+                            "Gemini Quota Widget",
+                            f"Ya tenés la última versión (v{APP_VERSION}).",
+                        ),
+                    )
+            except Exception as exc:
+                logger.warning("No se pudo verificar actualizaciones: %s", exc)
+                if manual:
+                    QTimer.singleShot(
+                        0,
+                        lambda: QMessageBox.warning(
+                            None,
+                            "Error al buscar actualizaciones",
+                            f"No se pudo conectar con GitHub:\n{exc}",
+                        ),
+                    )
+
+        _threading.Thread(target=_worker, daemon=True).start()
+
     def _build_menu(self) -> QMenu:
         menu = QMenu()
         menu.setStyleSheet(
@@ -469,10 +529,6 @@ class GeminiQuotaApp:
         act_reset_pos.triggered.connect(self._reset_position)
         menu.addAction(act_reset_pos)
 
-        act_drawer = QAction("Alternar panel de depuración", menu)
-        act_drawer.triggered.connect(self._toggle_drawer)
-        menu.addAction(act_drawer)
-
         act_vis = QAction("Ocultar / Mostrar widget", menu)
         act_vis.triggered.connect(self._toggle_widget_visibility)
         menu.addAction(act_vis)
@@ -480,6 +536,10 @@ class GeminiQuotaApp:
         act_log = QAction("Ver log de actualizaciones", menu)
         act_log.triggered.connect(self._open_log_file)
         menu.addAction(act_log)
+
+        act_check_update = QAction("Buscar actualizaciones", menu)
+        act_check_update.triggered.connect(lambda: self._check_for_updates(manual=True))
+        menu.addAction(act_check_update)
 
         menu.addSeparator()
 
